@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Code - Railway Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <!-- QR Code Generator Library -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'Outfit', sans-serif;
+            background: #f0f4f8;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 30px;
+        }
+
+        .qr-card {
+            background: #ffffff;
+            border-radius: 24px;
+            box-shadow: 0 8px 40px rgba(0,0,0,0.12);
+            padding: 48px 40px;
+            max-width: 500px;
+            width: 100%;
+            text-align: center;
+            border: 1px solid #e2e8f0;
+        }
+
+        .project-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #0f172a;
+            color: #38bdf8;
+            padding: 6px 16px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            margin-bottom: 24px;
+        }
+
+        .project-badge::before {
+            content: '';
+            width: 8px;
+            height: 8px;
+            background: #10b981;
+            border-radius: 50%;
+            animation: blink 1.5s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.2; }
+        }
+
+        h1 {
+            font-size: 22px;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.35;
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            font-size: 13px;
+            color: #94a3b8;
+            margin-bottom: 36px;
+        }
+
+        .qr-wrapper {
+            background: #ffffff;
+            border: 3px solid #0f172a;
+            border-radius: 16px;
+            display: inline-flex;
+            padding: 20px;
+            margin-bottom: 30px;
+            position: relative;
+        }
+
+        /* Corner accent marks */
+        .qr-wrapper::before, .qr-wrapper::after {
+            content: '';
+            position: absolute;
+            width: 24px; height: 24px;
+            border-color: #38bdf8;
+            border-style: solid;
+        }
+        .qr-wrapper::before {
+            top: -3px; left: -3px;
+            border-width: 3px 0 0 3px;
+            border-radius: 8px 0 0 0;
+        }
+        .qr-wrapper::after {
+            bottom: -3px; right: -3px;
+            border-width: 0 3px 3px 0;
+            border-radius: 0 0 8px 0;
+        }
+
+        #qrcode canvas, #qrcode img {
+            display: block;
+            border-radius: 4px;
+        }
+
+        .scan-label {
+            font-size: 16px;
+            font-weight: 600;
+            color: #1e293b;
+            margin-bottom: 6px;
+        }
+
+        .scan-sublabel {
+            font-size: 12px;
+            color: #94a3b8;
+            margin-bottom: 28px;
+        }
+
+        .url-box {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 12px 18px;
+            font-size: 14px;
+            color: #334155;
+            font-family: monospace;
+            word-break: break-all;
+            margin-bottom: 24px;
+        }
+
+        .btn-open {
+            display: inline-block;
+            background: #0f172a;
+            color: #ffffff;
+            padding: 12px 28px;
+            border-radius: 10px;
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 600;
+            transition: background 0.2s;
+        }
+
+        .btn-open:hover { background: #1e3a5f; }
+
+        .footer {
+            margin-top: 28px;
+            padding-top: 20px;
+            border-top: 1px solid #e2e8f0;
+            font-size: 11px;
+            color: #cbd5e1;
+        }
+    </style>
+</head>
+<body>
+    <div class="qr-card">
+        <div class="project-badge">Live System</div>
+
+        <h1>IoT Railway Track Crack &amp;<br>Obstacle Detection System</h1>
+        <p class="subtitle">Railway Safety Monitoring Dashboard</p>
+
+        <div class="qr-wrapper">
+            <div id="qrcode"></div>
+        </div>
+
+        <div class="scan-label">Scan to Open Railway Monitoring Dashboard</div>
+        <div class="scan-sublabel">Works on any device connected to the same Wi-Fi network</div>
+
+        <div class="url-box" id="dashboard-url">https://ripe-radios-read.loca.lt</div>
+
+        <a class="btn-open" href="https://ripe-radios-read.loca.lt" target="_blank">🚆 Open Dashboard</a>
+
+        <div class="footer">
+            Generated for IoT Railway Safety Monitoring Project &nbsp;|&nbsp; 2026
+        </div>
+    </div>
+
+    <script>
+        const dashboardURL = 'https://giant-ads-grin.loca.lt';
+
+        new QRCode(document.getElementById("qrcode"), {
+            text: dashboardURL,
+            width: 256,
+            height: 256,
+            colorDark: "#000000",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.H
+        });
+    </script>
+</body>
+</html>

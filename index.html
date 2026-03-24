@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Railway Safety Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- AI Models -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    
+    <!-- Map Integration: Leaflet.js -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://leaflet.github.io/Leaflet.heat/dist/leaflet-heat.js"></script>
+    
+    <!-- Firebase SDKs (Compat Version for Monolithic Integration) -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+</head>
+<body>
+    <!-- Emergency Alert System (Requirement 2) -->
+    <div id="emergency-overlay" class="emergency-overlay hidden">
+        <div class="emergency-content">
+            <div class="emergency-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+            <h1>🚨 <span data-key="emergency_alert">EMERGENCY ALERT</span></h1>
+            <p id="emergency-msg" data-key="emergency_msg_obs">Obstacle Detected on Railway Track</p>
+            <div class="emergency-details">
+                <span id="emergency-object">Object: --</span>
+                <span id="emergency-dist">Distance: --m</span>
+                <span id="emergency-loc">Location: --, --</span>
+            </div>
+            <button class="emergency-dismiss" onclick="dismissEmergency()"><span data-key="ack_silence">ACKNOWLEDGE & SILENCE</span></button>
+        </div>
+    </div>
+
+    <!-- Audio Alerts -->
+    <audio id="alarm-sound" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3" loop preload="auto"></audio>
+    <audio id="notification-sound" src="https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3" preload="auto"></audio>
+
+    <div class="dashboard-wrapper">
+        <header class="dashboard-header">
+            <div class="header-left">
+                <div class="logo-box">
+                    <i class="fa-solid fa-train-subway"></i>
+                </div>
+                <div class="title-box">
+                    <h1><span data-key="appTitle">IoT Railway Track Crack & Obstacle Detection</span></h1>
+                    <p class="subtitle"><span data-key="appSubtitle">Live Sensor and Safety Monitoring Interface</span></p>
+                    <div class="terminal-ticker" id="terminal-ticker">
+                        <span class="prompt">></span> <span class="content">SYSTEM INITIALIZING... AI CORE ONLINE.</span>
+                    </div>
+                </div>
+            </div>
+            <div class="header-right">
+                <div class="metric-card language-card">
+                    <div class="metric-icon"><i class="fa-solid fa-globe"></i></div>
+                    <div class="metric-info">
+                        <select id="language-selector" class="lang-select" onchange="applyLanguage(this.value)">
+                            <option value="en">English</option>
+                            <option value="ta">Tamil</option>
+                            <option value="hi">Hindi</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="metric-card voice-card" id="voice-alert-card">
+                    <div class="metric-icon"><i class="fa-solid fa-microphone-lines"></i></div>
+                    <div class="metric-info">
+                        <span class="metric-label"><span data-key="voiceAlerts">Voice Alerts</span></span>
+                        <div class="voice-controls">
+                            <span class="voice-status-label" id="voice-label">OFF</span>
+                            <div class="toggle-switch">
+                                <input type="checkbox" id="voice-toggle" onclick="toggleVoice()">
+                                <label for="voice-toggle"></label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="metric-card">
+                    <div class="metric-icon"><i class="fa-solid fa-clock"></i></div>
+                    <div class="metric-info">
+                        <span class="metric-label"><span data-key="systemUptime">System Uptime</span></span>
+                        <span class="metric-value" id="system-uptime">00:00:00</span>
+                    </div>
+                </div>
+                <div class="metric-card clock-card">
+                    <div class="metric-icon"><i class="fa-solid fa-clock-rotate-left"></i></div>
+                    <div class="metric-info">
+                        <span class="metric-label"><span data-key="railwayClock">Railway Clock</span></span>
+                        <div class="clock-display">
+                            <span class="metric-value" id="railway-clock">00:00:00</span>
+                            <span class="date-value" id="railway-date">01/01/2026</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="metric-card highlight">
+                    <div class="metric-icon"><i class="fa-solid fa-gauge-high"></i></div>
+                    <div class="metric-info">
+                        <span class="metric-label"><span data-key="recSpeed">Rec. Speed</span></span>
+                        <span class="metric-value" id="header-rec-speed">80 km/h</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+        <!-- NEW Real-Time Status Bar (Requirement 1) -->
+        <div class="top-indicators-bar">
+            <div class="t-ind green" id="top-ind-signal">
+                <span class="emoji">📡</span>
+                <span class="val" id="top-val-signal">STRONG</span>
+            </div>
+            <div class="t-ind green" id="top-ind-gps">
+                <span class="emoji">🛰️</span>
+                <span class="val" id="top-val-gps">±3m</span>
+            </div>
+            <div class="t-ind green" id="top-ind-alerts">
+                <span class="emoji">⚠</span>
+                <span class="val" id="top-val-alerts">0 Active</span>
+            </div>
+            <div class="t-ind green" id="top-ind-ai">
+                <span class="emoji">🧠</span>
+                <span class="val" id="top-val-ai">92%</span>
+            </div>
+            <div class="t-ind green" id="top-ind-lang">
+                <span class="emoji">🌐</span>
+                <span class="val" id="top-val-lang">EN</span>
+            </div>
+            <div class="t-ind green" id="top-ind-battery">
+                <span class="emoji">🔋</span>
+                <span class="val" id="top-val-battery">85%</span>
+            </div>
+        </div>
+
+
+        <main class="dashboard-grid">
+            <div class="grid-col-left">
+                <section class="panel status-panel">
+                    <h2 class="panel-title"><i class="fa-solid fa-shield-halved"></i> <span data-key="systemStatus">System Status</span></h2>
+                    <div class="status-indicators">
+                        <div class="status-card" id="track-status-card">
+                            <div class="status-icon"><i class="fa-solid fa-road"></i></div>
+                            <div class="status-details">
+                                <h3><span data-key="trackStatus">Track Status</span></h3>
+                                <div class="status-badge safe" id="track-badge"> <span data-key="safe_badge">Safe</span></div>
+                            </div>
+                        </div>
+                        <div class="status-card" id="obstacle-status-card">
+                            <div class="status-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                            <div class="status-details">
+                                <h3><span data-key="obstacleStatus">Obstacle Status</span></h3>
+                                <div class="status-badge safe" id="obstacle-badge"> <span data-key="no_obstacle_badge">No Obstacle</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Requirement 3: System Overview Panel -->
+                <section class="panel overview-panel">
+                    <h2 class="panel-title"><i class="fa-solid fa-microchip"></i> <span data-key="overview">Railway Control Center Overview</span></h2>
+                    <div class="overview-stats" id="rt-overview-stats" style="display: flex; gap: 10px; background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); align-items: center; justify-content: space-between; flex-wrap: wrap;">
+                        <div class="rt-item" style="display: flex; align-items: center; gap: 6px;">
+                            <span style="font-size: 16px;">🎥</span>
+                            <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary);"><span data-key="cam_label">Cameras:</span></span>
+                            <strong id="rt-cam-count" style="font-size: 14px; color: #fff;">0</strong>
+                            <span style="font-size: 12px; font-weight: 700; color: var(--success-green); display: flex; align-items: center; gap: 4px;"><span data-key="live_label">LIVE</span> <span id="rt-cam-dot" class="rt-dot" style="display:none; width:6px; height:6px; background:var(--success-green); border-radius:50%; box-shadow:0 0 5px var(--success-green);"></span></span>
+                        </div>
+
+                        <div class="rt-item" style="display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px solid rgba(255,255,255,0.1);">
+                            <span style="font-size: 16px;">⏱</span>
+                            <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary);"><span data-key="last_scan">Last Scan:</span></span>
+                            <strong id="rt-scan-time" style="font-size: 14px; color: #38bdf8;">0s <span data-key="ago">ago</span></strong>
+                        </div>
+
+                        <div class="rt-item" style="display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px solid rgba(255,255,255,0.1);">
+                            <span style="font-size: 16px;">🧠</span>
+                            <span style="font-size: 12px; font-weight: 600; color: var(--text-secondary);"><span data-key="ai_status">AI STATUS:</span></span>
+                            <strong id="rt-ai-status" style="font-size: 14px; color: var(--success-green); transition: color 0.3s;">ACTIVE</strong>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="panel sensors-panel">
+                    <h2 class="panel-title"><i class="fa-solid fa-wave-square"></i> <span data-key="sensorMon">IoT Sensor Monitoring (Real-time)</span></h2>
+                    <div class="sensor-readings">
+                        <div class="sensor-node">
+                            <div class="sensor-header">
+                                <span class="sensor-name"><span data-key="trackVib">Track Vibration (Crack Detection)</span></span>
+                                <div class="sensor-meta">
+                                    <span class="sensor-status-text status-normal" id="vib-status"><span data-key="normal_status">Normal</span></span>
+                                    <span class="sensor-val" id="vib-value">0.00 G</span>
+                                </div>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="vib-bar" style="width: 0%;"></div>
+                            </div>
+                        </div>
+
+                        <div class="sensor-node">
+                            <div class="sensor-header">
+                                <span class="sensor-name"><span data-key="railTemp">Rail Temperature</span></span>
+                                <div class="sensor-meta">
+                                    <span class="sensor-status-text status-normal" id="temp-status"><span data-key="normal_status">Normal</span></span>
+                                    <span class="sensor-val" id="temp-value">36°C</span>
+                                </div>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="temp-bar" style="width: 72%;"></div>
+                            </div>
+                        </div>
+
+                        <div class="sensor-node">
+                            <div class="sensor-header">
+                                <span class="sensor-name"><span data-key="railStress">Rail Stress Level</span></span>
+                                <div class="sensor-meta">
+                                    <span class="sensor-status-text status-normal" id="stress-status"><span data-key="normal_status">Normal</span></span>
+                                    <span class="sensor-val" id="stress-value">65%</span>
+                                </div>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="stress-bar" style="width: 65%;"></div>
+                            </div>
+                        </div>
+
+                        <div class="sensor-node">
+                            <div class="sensor-header">
+                                <span class="sensor-name"><span data-key="ultrasonic">Ultrasonic Distance</span></span>
+                                <div class="sensor-meta">
+                                    <span class="sensor-status-text status-normal" id="ultrasonic-status"><span data-key="normal_status">Normal</span></span>
+                                    <span class="sensor-val" id="ultrasonic-value">0 cm</span>
+                                </div>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="ultrasonic-bar" style="width: 0%;"></div>
+                            </div>
+                        </div>
+
+                        <div class="sensor-node">
+                            <div class="sensor-header">
+                                <span class="sensor-name"><span data-key="irArray">IR Proximity Array</span></span>
+                                <div class="sensor-meta">
+                                    <span class="sensor-status-text status-normal" id="ir-status"><span data-key="normal_status">Normal</span></span>
+                                    <span class="sensor-val" id="ir-value"><span data-key="clear_status">Clear</span></span>
+                                </div>
+                            </div>
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="ir-bar" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-container">
+                        <canvas id="sensorChart"></canvas>
+                    </div>
+                </section>
+
+                <!-- MODULE 1: SYSTEM DECISION ENGINE -->
+                <section class="panel system-decision-panel">
+                    <div class="panel-header-with-actions">
+                        <h2 class="panel-title"><i class="fa-solid fa-robot"></i> <span data-key="sysDecision">🤖 System Decision</span></h2>
+                        <div id="sys-decision-badge" class="status-badge safe" style="transition: all 0.3s ease;">LOW</div>
+                    </div>
+                    <div class="decision-display" style="display: flex; flex-direction: column; gap: 15px;">
+                        <div class="decision-main" style="background: rgba(0,0,0,0.2); padding: 15px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05); text-align: center;">
+                            <div class="action-status">
+                                <span class="label" style="font-size: 11px; color: var(--text-secondary); text-transform: uppercase; font-weight: 700;"><span data-key="recAction">Recommended Action</span></span>
+                                <h3 id="sys-action-val" style="font-size: 22px; font-weight: 800; color: var(--success-green); margin: 5px 0 0 0; transition: color 0.3s;">SAFE TO PROCEED</h3>
+                            </div>
+                        </div>
+                        <div class="control-meta-grid" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+                            <div class="meta-item" style="background: rgba(255,255,255,0.02); padding: 10px; border-radius: 8px;">
+                                <span class="m-label" style="font-size: 10px; color: var(--text-secondary); text-transform: uppercase;"><span data-key="event">Event</span></span>
+                                <span class="m-val" id="sys-event" style="font-size: 13px; font-weight: 700; color: var(--text-primary); display: block; margin-top: 4px;">No Issue</span>
+                            </div>
+                            <div class="meta-item" style="background: rgba(255,255,255,0.02); padding: 10px; border-radius: 8px;">
+                                <span class="m-label" style="font-size: 10px; color: var(--text-secondary); text-transform: uppercase;"><span data-key="severity">Severity</span></span>
+                                <span class="m-val" id="sys-severity" style="font-size: 13px; font-weight: 700; color: var(--success-green); display: block; margin-top: 4px;">LOW</span>
+                            </div>
+                            <div class="meta-item" style="background: rgba(255,255,255,0.02); padding: 10px; border-radius: 8px; grid-column: span 2;">
+                                <span class="m-label" style="font-size: 10px; color: var(--text-secondary); text-transform: uppercase;"><span data-key="statusMsg">Status Message</span></span>
+                                <span class="m-val" id="sys-status" style="font-size: 13px; font-weight: 700; color: var(--text-primary); display: block; margin-top: 4px;">Track is clear. Safe to proceed.</span>
+                            </div>
+                        </div>
+                        <div class="decision-confidence-container" style="background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px;">
+                            <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 5px; font-weight: 700; color: var(--text-secondary);">
+                                <span><span data-key="aiConf">AI CONFIDENCE</span></span>
+                                <span id="sys-confidence-txt">100%</span>
+                            </div>
+                            <div class="progress-bar" style="height: 6px; background: rgba(0,0,0,0.3); border-radius: 3px; overflow: hidden;">
+                                <div class="progress-fill" id="sys-confidence-bar" style="height: 100%; width: 100%; background: var(--success-green); transition: width 0.3s, background 0.3s;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- MODULE 2: PREDICTIVE TRACK FAILURE MONITOR -->
+                <section class="panel predictive-health-panel">
+                    <h2 class="panel-title"><i class="fa-solid fa-microchip"></i> <span data-key="predHealth">Predictive Track Health Monitor</span></h2>
+                    <div class="predictive-grid">
+                        <div class="predictive-gauge-box">
+                            <canvas id="healthChart" width="120" height="120"></canvas>
+                            <div class="gauge-center">
+                                <span id="health-percent" class="p-val">100%</span>
+                                <span class="p-label">HEALTH</span>
+                            </div>
+                        </div>
+                        <div class="predictive-data">
+                            <div class="p-row">
+                                <span class="l">Rail Stress Level:</span>
+                                <strong class="v" id="pred-stress">65%</strong>
+                            </div>
+                            <div class="p-row">
+                                <span class="l"><span data-key="vibPattern">Vibration Pattern:</span></span>
+                                <strong class="v" id="pred-pattern"><span data-key="normal_status">Normal</span></strong>
+                            </div>
+                            <div class="p-row">
+                                <span class="l">Temperature:</span>
+                                <strong class="v" id="pred-temp">36°C</strong>
+                            </div>
+                            <div class="crack-probability-box">
+                                <span class="prob-label"><span data-key="crackProb">Crack Probability:</span></span>
+                                <span class="prob-val" id="pred-prob">5%</span>
+                            </div>
+                            <div class="maintenance-box">
+                                <i class="fa-solid fa-calendar-check"></i>
+                                <div class="m-info">
+                                    <span class="m-label"><span data-key="recMaint">Recommended Maintenance</span></span>
+                                    <span class="m-val" id="pred-maintenance">Routine Checkup</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Failure Prediction Engine moved to right column -->
+
+                </div>
+
+            <div class="grid-col-right">
+                
+
+                <!-- Removed Camera Panel to move below grid -->
+
+                <!-- Live Location Tracking System -->
+                <section class="panel tracking-system-panel">
+                    <h2 class="panel-title"><i class="fa-solid fa-map-location-dot"></i> <span data-key="liveLoc">Live Location Tracking System</span></h2>
+                    
+                    <div class="tracking-layout">
+                        <div class="map-container">
+                            <div id="live-map"></div>
+                            <div class="map-overlays">
+                                <div class="map-legend">
+                                    <div class="legend-title">Railway Safety Heatmap</div>
+                                    <div class="legend-item"><span class="dot red"></span> High Risk Area</div>
+                                    <div class="legend-item"><span class="dot orange"></span> Medium Risk Area</div>
+                                    <div class="legend-item"><span class="dot green"></span> Safe Zone</div>
+                                </div>
+                                <div class="segment-monitor">
+                                    <div class="seg-item" id="seg-a">SEG A: <span class="status safe">SAFE</span></div>
+                                    <div class="seg-item" id="seg-b">SEG B: <span class="status safe">SAFE</span></div>
+                                    <div class="seg-item" id="seg-c">SEG C: <span class="status safe">SAFE</span></div>
+                                </div>
+                            </div>
+                            <div class="tracking-status-badge" id="map-status-badge">
+                                <span class="status-dot"></span> <span id="map-status-text">GPS: Valid Signal</span>
+                            </div>
+                        </div>
+                        
+                        <div class="tracking-stats">
+                            <div class="stat-card">
+                                <span class="stat-label"><span data-key="col_lat">Latitude</span></span>
+                                <span class="stat-value" id="track-lat">--.----</span>
+                            </div>
+                            <div class="stat-card">
+                                <span class="stat-label"><span data-key="col_lng">Longitude</span></span>
+                                <span class="stat-value" id="track-lng">--.----</span>
+                            </div>
+                            <div class="stat-card">
+                                <span class="stat-label"><span data-key="col_accuracy">Accuracy</span></span>
+                                <span class="stat-value" id="track-acc">±0m</span>
+                            </div>
+                            <div class="stat-card">
+                                <span class="stat-label"><span data-key="col_timestamp">Timestamp</span></span>
+                                <span class="stat-value" id="track-time">--:--:--</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="timeline-replay-section">
+                        <div class="timeline-header">
+                            <div class="timeline-label"><i class="fa-solid fa-history"></i> DIGITAL TWIN REPLAY SYSTEM</div>
+                            <div class="timeline-status" id="replay-time">Step: Real-time Live</div>
+                        </div>
+                        <div class="timeline-control">
+                            <input type="range" min="0" max="0" value="0" class="timeline-slider" id="timeline-slider" oninput="replayTimeline(this.value)">
+                            <div class="timeline-marks">
+                                <span>Start</span>
+                                <span class="live-tag">LIVE</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="location-logs-section">
+                        <h3><i class="fa-solid fa-list-ul"></i> Historical Location Logs</h3>
+                        <div class="location-table-wrapper">
+                            <table class="location-table">
+                                <thead>
+                                    <tr>
+                                        <th><span data-key="col_time">Time</span></th>
+                                        <th><span data-key="col_lat">Latitude</span></th>
+                                        <th><span data-key="col_lng">Longitude</span></th>
+                                        <th><span data-key="col_event">Event Type</span></th>
+                                        <th><span data-key="col_object">Object</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="location-logs-body">
+                                    <!-- Dynamic Rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                    <section class="panel alerts-panel">
+                        <div class="panel-header-with-actions">
+                            <h2 class="panel-title"><i class="fa-solid fa-bell"></i> <span data-key="alertsLogs">Alerts &amp; Logs</span></h2>
+                            <button class="clear-btn" onclick="clearLogs()"><span data-key="clear_status">Clear</span></button>
+                        </div>
+                        <div class="alerts-container" id="alerts-container">
+                        </div>
+                    </section>
+
+                    <!-- Improved Multi-AI Verification System -->
+                    <section class="panel verification-panel">
+                        <div class="panel-header-with-actions">
+                            <h2 class="panel-title"><i class="fa-solid fa-brain"></i> <span data-key="multiAI">Multi-AI Verification System</span></h2>
+                            <div class="verification-progress">
+                                <span id="v-progress-text" class="status-scanning">Scanning Environment...</span>
+                                <div class="v-dots" id="v-dots">
+                                    <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="verification-grid-main">
+                            <!-- Model 1: 2D Vision -->
+                            <div class="ai-verif-card" id="card-model-1">
+                                <div class="card-header">
+                                    <i class="fa-solid fa-camera"></i>
+                                    <span>AI Model 1 (2D Vision)</span>
+                                </div>
+                                <div class="card-content">
+                                    <div class="v-row"><span><span data-key="detected">Detected:</span></span> <strong id="v-m1-obj">--</strong></div>
+                                    <div class="v-row"><span><span data-key="confidence">Confidence:</span></span> <strong id="v-m1-conf">0%</strong></div>
+                                    <div class="mini-conf-bar"><div class="fill" id="v-m1-bar" style="width: 0%;"></div></div>
+                                </div>
+                                <div class="card-footer">
+                                    <span id="v-m1-status"><span data-key="waiting_stream">Waiting for Stream...</span></span>
+                                </div>
+                            </div>
+
+                            <!-- Model 2: Depth/Thermal -->
+                            <div class="ai-verif-card" id="card-model-2">
+                                <div class="card-header">
+                                    <i class="fa-solid fa-temperature-half"></i>
+                                    <span>AI Model 2 (Stereo/Thermal)</span>
+                                </div>
+                                <div class="card-content">
+                                    <div class="v-row"><span><span data-key="category">Category:</span></span> <strong id="v-m2-cat">--</strong></div>
+                                    <div class="v-row"><span><span data-key="distance">Distance:</span></span> <strong id="v-m2-dist">--</strong></div>
+                                    <div class="v-row"><span><span data-key="heat_signature">Heat Signature:</span></span> <strong id="v-m2-heat" class="inactive">None</strong></div>
+                                </div>
+                                <div class="card-footer">
+                                    <span id="v-m2-status"><span data-key="standby">Standby</span></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Final Decision Engine -->
+                        <div class="final-decision-engine" id="final-decision-box">
+                            <div class="engine-header">
+                                <i class="fa-solid fa-shield-halved"></i>
+                                <span>Final AI Decision Engine</span>
+                            </div>
+                            <div class="engine-grid">
+                                <div class="decision-main">
+                                    <span class="d-label"><span data-key="confirmed_result">Confirmed Result</span></span>
+                                    <h3 id="v-final-obj"><span data-key="no_detection">No Detection</span></h3>
+                                </div>
+                                <div class="decision-meta">
+                                    <div class="meta-item">
+                                        <span class="m-label">Category</span>
+                                        <span class="m-val" id="v-final-cat">--</span>
+                                    </div>
+                                    <div class="meta-item">
+                                        <span class="m-label"><span data-key="risk_level">Risk Level</span></span>
+                                        <span class="m-val" id="v-final-risk">--</span>
+                                    </div>
+                                    <div class="meta-item">
+                                        <span class="m-label">Confidence</span>
+                                        <span class="m-val" id="v-final-conf">--</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="panel health-panel">
+                        <h2 class="panel-title"><i class="fa-solid fa-heart-pulse"></i> <span data-key="sysHealth">System Health Monitor</span></h2>
+                        <div class="health-list">
+                            <div class="health-item">
+                                <span><i class="fa-solid fa-camera"></i> Camera</span>
+                                <span class="health-status online" id="health-cam"><span data-key="online">ONLINE</span></span>
+                            </div>
+                            <div class="health-item">
+                                <span><i class="fa-solid fa-brain"></i> AI Model</span>
+                                <span class="health-status active" id="health-ai"><span data-key="active">ACTIVE</span></span>
+                            </div>
+                            <div class="health-item">
+                                <span><i class="fa-solid fa-satellite-dish"></i> GPS Tracking</span>
+                                <span class="health-status tracking" id="health-gps"><span data-key="tracking_status">TRACKING</span></span>
+                            </div>
+                            <div class="health-item">
+                                <span><i class="fa-solid fa-microchip"></i> Sensors</span>
+                                <span class="health-status" id="health-sensors"><span data-key="ok">OK</span></span>
+                            </div>
+                            <div class="health-item">
+                                <span><i class="fa-solid fa-wifi"></i> Network</span>
+                                <span class="health-status" id="health-net"><span data-key="connected">CONNECTED</span></span>
+                            </div>
+                        </div>
+                    </section>
+                    
+                <!-- MODULE 3: FAILURE PREDICTION ENGINE -->
+                <section class="panel failure-prediction-panel">
+                    <div class="panel-header-with-actions">
+                        <h2 class="panel-title">🚨 Failure Prediction Engine</h2>
+                        <div id="failure-status-badge" class="status-badge safe">LOW</div>
+                    </div>
+                    <div class="failure-grid" style="display: flex; flex-direction: column; gap: 15px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.05); padding: 15px; border-radius: 12px;">
+                            <div class="failure-main" style="border: none; background: transparent; padding: 0;">
+                                <span class="f-label" style="font-size: 11px; color: var(--text-secondary); text-transform: uppercase; font-weight: 700;"><span data-key="trackFailRisk">Track Failure Risk</span></span>
+                                <div class="f-risk-value" style="margin-top: 5px;">
+                                    <span id="failure-risk-val" style="font-size: 32px; font-weight: 800; color: var(--success-green); transition: color 0.3s;">0</span><span class="unit" style="font-size: 14px; color: var(--text-secondary);">%</span>
+                                </div>
+                            </div>
+                            <div style="text-align: right; margin-left: auto;">
+                                <div class="failure-message" id="failure-msg" style="padding: 10px 15px; display: inline-block;">Track condition is stable</div>
+                            </div>
+                        </div>
+                        <div class="failure-chart-box" style="height: 120px;">
+                            <canvas id="failureChart"></canvas>
+                        </div>
+                    </div>
+                </section>
+                </div>
+        </main>
+
+        <!-- Live Camera, AI, Thermal, Stereo & Night Vision AI Section -->
+        <section class="panel vision-camera-panel">
+            <h2 class="panel-title"><i class="fa-solid fa-camera-retro"></i> <span data-key="advVision">Advanced Vision Suite</span></h2>
+            
+            <div class="camera-controls">
+                <button class="cam-btn start-cam" onclick="startCamera()"><i class="fa-solid fa-play"></i> <span data-key="startCam">Start Camera</span></button>
+                <button class="cam-btn stop-cam" onclick="stopCamera()"><i class="fa-solid fa-stop"></i> <span data-key="stopCam">Stop Camera</span></button>
+                <button class="cam-btn capture-cam" onclick="captureImage('Manual Capture')"><i class="fa-solid fa-camera-retro"></i> <span data-key="capImg">Capture Image</span></button>
+            </div>
+
+            <div class="vision-camera-grid">
+                <!-- BOX 1: Raw Live Feed -->
+                <div class="camera-box">
+                    <h3>Raw Live Camera Feed</h3>
+                    <div class="camera-container" id="camera-container">
+                        <div class="camera-status offline" id="cam-status">
+                            <span class="status-dot" id="live-dot"></span> <span id="cam-status-text"><span data-key="camera_off">Camera Off</span></span>
+                        </div>
+                        <div class="camera-view" id="camera-view">
+                            <video id="webcam-video" autoplay playsinline class="hidden"></video>
+                            <i class="fa-solid fa-video-slash" id="cam-icon"></i>
+                            <p id="cam-text"><span data-key="camera_inactive">Camera Inactive</span></p>
+                        </div>
+                        <div class="cam-overlay hidden" id="cam-overlay">
+                            OBSTACLE DETECTED ON TRACK!
+                        </div>
+                        <!-- We keep snapshot-canvas for capturing high res images -->
+                        <canvas id="snapshot-canvas" class="hidden"></canvas>
+                    </div>
+                </div>
+
+                <!-- BOX 2: AI 2D Vision Detection -->
+                <div class="camera-box">
+                    <h3>2D Vision System (Real-time Detection)</h3>
+                    <div class="camera-container vision-container" id="vision-container">
+                        <div class="camera-status offline" id="vision-status">
+                            <span class="status-dot"></span> <span id="vision-status-text" class="tfjs-label">Model Loading...</span>
+                        </div>
+                        <div class="camera-view" id="vision-view">
+                            <!-- Overlay canvas for bounding boxes -->
+                            <canvas id="vision-canvas" class="hidden"></canvas>
+                            <i class="fa-solid fa-brain" id="vision-icon"></i>
+                            <p id="vision-text"><span data-key="waiting_video">Waiting for Video Stream</span></p>
+                        </div>
+                        
+                        <!-- Floating Detection Overlay (Requirement 3 & 10) -->
+                        <div class="detection-panel hidden" id="detection-panel">
+                            <div class="panel-top">
+                                <strong id="detected-object-name">Searching...</strong>
+                                <span id="detected-segment" class="segment-tag">Segment A</span>
+                            </div>
+                            <div style="font-size: 11px; margin-top: 4px;">
+                                <div class="detail-row"><span><span data-key="category">Category:</span></span> <span id="detected-object-category">--</span></div>
+                                <div class="detail-row"><span><span data-key="type">Type:</span></span> <span id="detected-object-type">--</span></div>
+                                <div class="detail-row"><span><span data-key="distance">Distance:</span></span> <span id="detected-object-dist">--</span></div>
+                                
+                                <div class="conf-box">
+                                    <div class="conf-header">
+                                        <span>Confidence: <span id="detected-object-conf">0</span>%</span>
+                                    </div>
+                                    <div class="conf-bar-wrapper">
+                                        <div class="conf-bar-fill" id="detected-conf-bar"></div>
+                                    </div>
+                                </div>
+                                <div class="detail-row"><span><span data-key="status">Status:</span></span> <span id="detection-status" style="color: #38bdf8;">Analyzing</span></div>
+                                <span style="font-size: 10px; opacity: 0.6;">Time: <span id="detected-object-time">--:--:--</span></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BOX 3: Thermal Vision -->
+                <div class="camera-box">
+                    <h3>Thermal Vision (Heatmap)</h3>
+                    <div class="camera-container vision-container" id="thermal-container">
+                        <div class="camera-status offline" id="thermal-status">
+                            <span class="status-dot"></span> <span id="thermal-status-text"><span data-key="waiting">Waiting...</span></span>
+                        </div>
+                        <div class="camera-view" id="thermal-view">
+                            <!-- Overlay canvas for heatmap -->
+                            <canvas id="thermal-canvas" class="hidden"></canvas>
+                            <i class="fa-solid fa-temperature-high" id="thermal-icon"></i>
+                            <p id="thermal-text"><span data-key="waiting_video">Waiting for Video Stream</span></p>
+                        </div>
+                        
+                        <!-- Floating Detection Overlay -->
+                        <div class="detection-panel hidden warning" id="thermal-detection-panel">
+                            <span><strong id="thermal-detected-text">Heat Signature Detected</strong></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BOX 4: Stereo Vision -->
+                <div class="camera-box">
+                    <h3>Stereo Vision (Depth & Distance)</h3>
+                    <div class="camera-container vision-container" id="stereo-container">
+                        <div class="camera-status offline" id="stereo-status">
+                            <span class="status-dot"></span> <span id="stereo-status-text"><span data-key="waiting">Waiting...</span></span>
+                        </div>
+                        <div class="camera-view" id="stereo-view">
+                            <!-- Overlay canvas for depth/stereo effect -->
+                            <canvas id="stereo-canvas" class="hidden"></canvas>
+                            <i class="fa-solid fa-vr-cardboard" id="stereo-icon"></i>
+                            <p id="stereo-text"><span data-key="waiting_video">Waiting for Video Stream</span></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BOX 5: Night Vision -->
+                <div class="camera-box">
+                    <h3>Night Vision Camera (Auto-Mode)</h3>
+                    <div class="camera-container vision-container" id="night-container">
+                        <div class="camera-status offline" id="night-status">
+                            <span class="status-dot"></span> <span id="night-status-text"><span data-key="waiting">Waiting...</span></span>
+                        </div>
+                        <div class="camera-view" id="night-view">
+                            <!-- Overlay canvas for night vision effect -->
+                            <canvas id="night-canvas" class="hidden"></canvas>
+                            <i class="fa-solid fa-moon" id="night-icon"></i>
+                            <p id="night-text"><span data-key="waiting_video">Waiting for Video Stream</span></p>
+                        </div>
+                        
+                        <!-- Floating Detection Overlay -->
+                        <div class="detection-panel hidden warning" id="night-detection-panel">
+                            <span><strong id="night-detected-text">Night Vision Active</strong></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Evidence Gallery -->
+        <section class="panel evidence-gallery-panel">
+            <div class="panel-header-with-actions">
+                <h2 class="panel-title">📂 Evidence Gallery</h2>
+                <div class="gallery-filters">
+                    <button class="filter-btn active" onclick="filterGallery('all')"><span data-key="filter_all">All</span></button>
+                    <button class="filter-btn" onclick="filterGallery('crack')"><span data-key="filter_crack">Crack</span></button>
+                    <button class="filter-btn" onclick="filterGallery('obstacle')"><span data-key="filter_obstacle">Obstacle</span></button>
+                </div>
+            </div>
+            <div class="logs-grid-container">
+                <div class="logs-grid" id="evidence-gallery-grid">
+                    <!-- Logs dynamically injected here -->
+                    <div class="empty-logs">No evidence collected yet. System is monitoring safe.</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Fullscreen Image Modal -->
+        <div id="image-modal" class="modal hidden">
+            <div class="modal-content">
+                <span class="close-modal" onclick="closeModal()"><i class="fa-solid fa-xmark"></i></span>
+                <img id="modal-image" src="" alt="Full Log Entry" />
+                <div class="modal-info">
+                    <div id="modal-caption" class="modal-caption"></div>
+                    <button class="cam-btn capture-cam" id="modal-download-btn"><i class="fa-solid fa-download"></i> Download</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- System Architecture Diagram -->
+        <section class="panel diagram-panel">
+            <h2 class="panel-title"><i class="fa-solid fa-sitemap"></i> System Architecture Diagram</h2>
+            <div class="architecture-diagram">
+                <!-- BOX 1: ESP32 Camera Vision System -->
+                <div class="arch-box arch-box-vision">
+                    <div class="arch-box-header">
+                        <i class="fa-solid fa-microchip"></i>
+                        <h3>ESP32 Camera Vision System</h3>
+                    </div>
+                    <div class="arch-inner-grid">
+                        <div class="arch-block" id="arch-2d">
+                            <i class="fa-solid fa-image"></i>
+                            <h4>2D Vision System</h4>
+                            <p>Detects objects and obstacles on the railway track. Captures normal images.</p>
+                        </div>
+                        <div class="arch-block" id="arch-stereo">
+                            <i class="fa-solid fa-vr-cardboard"></i>
+                            <h4>Stereo Vision</h4>
+                            <p>Used for depth perception and distance estimation.</p>
+                        </div>
+                        <div class="arch-block" id="arch-thermal">
+                            <i class="fa-solid fa-temperature-high"></i>
+                            <h4>Thermal Vision</h4>
+                            <p>Detects heat signatures such as animals or humans on the track.</p>
+                        </div>
+                        <div class="arch-block" id="arch-cam">
+                            <i class="fa-solid fa-camera-retro"></i>
+                            <h4>Camera Processing</h4>
+                            <p>Image capture and processing using ESP32-CAM.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Connection Arrow -->
+                <div class="arch-flow">
+                    <div class="flow-line"></div>
+                    <i class="fa-solid fa-arrows-left-right flow-icon"></i>
+                    <div class="flow-line"></div>
+                </div>
+
+                <!-- BOX 2: Live Location Tracking -->
+                <div class="arch-box arch-box-gps">
+                    <div class="arch-box-header">
+                        <i class="fa-solid fa-satellite-dish"></i>
+                        <h3>Live Location Tracking System</h3>
+                    </div>
+                    <div class="arch-inner-grid arch-inner-list">
+                        <div class="arch-block" id="arch-gps">
+                            <i class="fa-solid fa-satellite"></i>
+                            <h4>GPS Module</h4>
+                            <p>Receives satellite signals.</p>
+                        </div>
+                        <div class="arch-block" id="arch-live-data">
+                            <i class="fa-solid fa-map-location-dot"></i>
+                            <h4>Live Location Data</h4>
+                            <p>Continuous coordinate monitoring.</p>
+                        </div>
+                        <div class="arch-block" id="arch-lat-lng">
+                            <i class="fa-solid fa-compass"></i>
+                            <h4>Latitude & Longitude</h4>
+                            <p>Exact geolocation display.</p>
+                        </div>
+                        <div class="arch-block" id="arch-refresh">
+                            <i class="fa-solid fa-rotate"></i>
+                            <h4>Real-time Update</h4>
+                            <p>Live sync of fault position.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div class="simulator-panel">
+        <h3><i class="fa-solid fa-bolt"></i> <span data-key="simControls">Simulator Controls</span></h3>
+        
+        <!-- Simulation Status Indicator -->
+        <div class="simulation-status-indicator" id="sim-status-indicator" style="display: none;">
+            <div class="pulse-red"></div>
+            <span>Simulation Mode Active</span>
+        </div>
+
+        <div class="sim-group">
+            <button class="sim-btn safe" onclick="simulateSafe()"><i class="fa-solid fa-check"></i> <span data-key="normState">Normal State</span></button>
+            <button class="sim-btn danger" onclick="simulateCrack()"><i class="fa-solid fa-burst"></i> <span data-key="trigCrack">Trigger Crack</span></button>
+            <button class="sim-btn warning" onclick="simulateObstacle()"><i class="fa-solid fa-cube"></i> <span data-key="trigObs">Trigger Obstacle</span></button>
+            <button class="sim-btn danger" onclick="simulateTrackFailure()" style="width: 100%; margin-top: 8px; box-shadow: 0 0 10px rgba(239, 68, 68, 0.5);"><i class="fa-solid fa-triangle-exclamation"></i> <span data-key="simFail">🚨 Simulate Track Failure</span></button>
+        </div>
+
+        <div class="sim-management" style="margin-top: 12px; display: flex; flex-direction: column; gap: 8px;">
+            <button class="sim-btn start-sim" id="start-sim-btn" onclick="toggleAutoSimulation(true)" style="background: var(--success-green); color: #000; font-weight: 700;">
+                <i class="fa-solid fa-play"></i> Start Rover Simulation
+            </button>
+            <button class="sim-btn stop-sim hidden" id="stop-sim-btn" onclick="toggleAutoSimulation(false)" style="background: var(--danger-red); color: #fff; font-weight: 700;">
+                <i class="fa-solid fa-stop"></i> Stop Simulation
+            </button>
+        </div>
+    </div>
+
+    <script src="translations.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
